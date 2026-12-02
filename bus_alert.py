@@ -13,8 +13,8 @@
 
 બધા વિકલ્પો environment variable થી પણ આપી શકાય (GitHub Actions માટે):
   BUS_LINK, STOP_LAT, STOP_LON, NTFY_TOPIC, NTFY_SERVER,
-  ARRIVE_RADIUS_M, NEAR_RADIUS_M, POLL_SECONDS, DURATION_MIN, ACTIVE_HOURS,
-  QUIET_LOG, EXIT_AFTER_ARRIVE
+  MATCH_MARGIN_M, COOLDOWN_MIN, POLL_SECONDS, DURATION_MIN, ACTIVE_HOURS,
+  QUIET_LOG
 """
 
 import argparse
@@ -111,6 +111,15 @@ def segment_distance_m(lat, lon, lat1, lon1, lat2, lon2):
     return math.hypot(ax + t * dx, ay + t * dy)
 
 
+def stop_between(lat, lon, lat1, lon1, lat2, lon2, margin_m):
+    """સ્ટોપ બે લોકેશનની વચ્ચે છે? એટલે કે સ્ટોપનું latitude બંને latitude ની વચ્ચે
+    અને longitude બંને longitude ની વચ્ચે હોય. GPS ની નાની ભૂલ માટે margin_m મીટરની છૂટ."""
+    dlat = margin_m / 110540.0
+    dlon = margin_m / (111320.0 * math.cos(math.radians(lat)))
+    return (min(lat1, lat2) - dlat <= lat <= max(lat1, lat2) + dlat and
+            min(lon1, lon2) - dlon <= lon <= max(lon1, lon2) + dlon)
+
+
 def fmt_dist(m):
     return f"{m/1000:.1f} કિમી" if m >= 1000 else f"{int(round(m, -1))} મીટર"
 
@@ -170,10 +179,10 @@ def main():
     p.add_argument("--lon", type=float, default=env("STOP_LON"), help="તમારા સ્ટોપનું longitude")
     p.add_argument("--topic", default=env("NTFY_TOPIC"), help="ntfy topic (ગુપ્ત, લાંબું નામ રાખો)")
     p.add_argument("--server", default=env("NTFY_SERVER", "https://ntfy.sh"))
-    p.add_argument("--arrive", type=float, default=float(env("ARRIVE_RADIUS_M", 200)),
-                   help="આટલા મીટરમાં આવે એટલે 'બસ આવી ગઈ' (default 200)")
-    p.add_argument("--near", type=float, default=float(env("NEAR_RADIUS_M", 1500)),
-                   help="આટલા મીટરમાં આવે એટલે 'બસ નજીક છે' પહેલી ચેતવણી (default 1500, 0=બંધ)")
+    p.add_argument("--margin", type=float, default=float(env("MATCH_MARGIN_M", 30)),
+                   help="GPS ની ભૂલ માટે છૂટ, મીટરમાં (default 30)")
+    p.add_argument("--cooldown", type=float, default=float(env("COOLDOWN_MIN", 20)),
+                   help="એક નોટિફિકેશન પછી આટલી મિનિટ સુધી બીજું નહીં (default 20)")
     p.add_argument("--interval", type=int, default=int(env("POLL_SECONDS", 15)),
                    help="કેટલી સેકન્ડે ચેક કરવું (default 15)")
     p.add_argument("--duration", type=float, default=float(env("DURATION_MIN", 0)),
@@ -182,8 +191,6 @@ def main():
                    help='ફક્ત આ સમયે ચેક કરો (IST), ઉદા. "06:30-09:00,12:00-15:00"')
     p.add_argument("--quiet-log", action="store_true", default=bool(env("QUIET_LOG")),
                    help="લોગમાં લોકેશન ન છાપો (GitHub Actions જેવી public જગ્યા માટે)")
-    p.add_argument("--exit-after-arrive", action="store_true", default=bool(env("EXIT_AFTER_ARRIVE")),
-                   help="'બસ આવી ગઈ' નોટિફિકેશન મોકલ્યા પછી બંધ થઈ જાઓ")
     p.add_argument("--dry-run", action="store_true", help="નોટિફિકેશન ન મોકલો, ફક્ત સ્ક્રીન પર બતાવો")
     p.add_argument("--test", action="store_true", help="એક ટેસ્ટ નોટિફિકેશન મોકલી બંધ થાઓ")
     a = p.parse_args()
@@ -199,8 +206,7 @@ def main():
         p.error("--topic જરૂરી છે (અથવા --dry-run વાપરો)")
 
     tracker = Tracker(a.link)
-    stage = None          # None → 'near' → 'arrived'
-    rearm_at = max(a.near, a.arrive) + 1000   # બસ આટલી દૂર જાય પછી જ ફરી એલર્ટ થાય
+    last_alert = None     # છેલ્લું નોટિફિકેશન ક્યારે મોકલ્યું (time.time())
     deadline = time.time() + a.duration * 60 if a.duration else None
     if a.hours:
         # ફક્ત હાલના (કે આજના આવનારા) સમય-ગાળા સુધી ચાલો, પછી બંધ
@@ -215,12 +221,11 @@ def main():
     prev = None            # છેલ્લું તાજું લોકેશન (lat, lon)
     skip_first = True      # શરૂઆતનું પહેલું લોકેશન છોડી દેવું
     closest = None         # આ run દરમિયાન બસ સ્ટોપની સૌથી નજીક ક્યારે અને કેટલી આવી
-    log(f"શરૂ થયું: 'નજીક' = {fmt_dist(a.near)}, 'પહોંચી' = {fmt_dist(a.arrive)}, દર {a.interval} સેકન્ડે ચેક")
+    log(f"શરૂ થયું: દર {a.interval} સેકન્ડે ચેક, છૂટ {fmt_dist(a.margin)}, ફરી નોટિફિકેશન {a.cooldown:.0f} મિનિટ પછી")
 
     while deadline is None or time.time() < deadline:
         now = dt.datetime.now(IST)
         if not in_active_hours(a.hours, now):
-            stage = None
             time.sleep(max(1, min(20, deadline - time.time())) if deadline else 20)
             continue
         try:
@@ -253,8 +258,8 @@ def main():
         # મેચ કરવાની રીત:
         #   1) શરૂઆતનું પહેલું લોકેશન છોડી દો (તેનો કોઈ ઉપયોગ નહીં).
         #   2) પછી દર interval (ઉદા. 10 સેકન્ડ) એ લોકેશન લો.
-        #   3) છેલ્લાં બે લોકેશન વચ્ચેની લીટી પર ક્યાંય પણ સ્ટોપ (ARRIVE_RADIUS_M ની અંદર)
-        #      આવતો હોય, તો નોટિફિકેશન મોકલો.
+        #   3) તમારો સ્ટોપ છેલ્લાં બે લોકેશનની વચ્ચે આવે, તો નોટિફિકેશન મોકલો.
+        #   4) નોટિફિકેશન પછી COOLDOWN_MIN મિનિટ સુધી ફરી ન મોકલો; ત્યાર પછી ફરી મેચ થાય તો મોકલો.
         cur = (pos["lat"], pos["lon"])
         if skip_first:
             skip_first = False
@@ -266,28 +271,22 @@ def main():
             log("લોકેશન મળ્યું — હવે પછીના લોકેશન સાથે સરખાવીશું.")
             time.sleep(a.interval)
             continue
-        between = segment_distance_m(a.lat, a.lon, prev[0], prev[1], cur[0], cur[1])
+        matched = stop_between(a.lat, a.lon, prev[0], prev[1], cur[0], cur[1], a.margin)
+        seg = segment_distance_m(a.lat, a.lon, prev[0], prev[1], cur[0], cur[1])
         prev = cur
-        if closest is None or between < closest[0]:
-            closest = (between, now)
+        if closest is None or seg < closest[0]:
+            closest = (seg, now)
 
-        maps = f"https://www.openstreetmap.org/?mlat={pos['lat']}&mlon={pos['lon']}#map=17/{pos['lat']}/{pos['lon']}"
-        if between <= a.arrive and stage != "arrived":
-            notify(a.server, a.topic, "🚌 બસ આવી ગઈ!",
-                   f"બસ તમારા સ્ટોપ પાસેથી પસાર થઈ રહી છે (હાલ {fmt_dist(dist)} દૂર).",
-                   priority=5, tags=["bus", "rotating_light"], click=maps, dry_run=a.dry_run)
-            stage = "arrived"
-            if a.exit_after_arrive:
-                log("કામ પૂરું — બંધ થઈ રહ્યું છે.")
-                return
-        elif a.near and a.arrive < dist <= a.near and stage is None:
-            notify(a.server, a.topic, "🚌 બસ નજીક છે",
-                   f"બસ {fmt_dist(dist)} દૂર છે — તૈયાર થઈ જાઓ.",
-                   priority=4, tags=["bus"], click=maps, dry_run=a.dry_run)
-            stage = "near"
-        elif dist > rearm_at and stage is not None:
-            log("બસ દૂર ગઈ — આગલી ટ્રિપ માટે એલર્ટ ફરી ચાલુ.")
-            stage = None
+        if matched:
+            waiting = last_alert is not None and time.time() - last_alert < a.cooldown * 60
+            if waiting:
+                log(f"સ્ટોપ બે લોકેશન વચ્ચે આવ્યો, પણ છેલ્લું નોટિફિકેશન {a.cooldown:.0f} મિનિટની અંદર જ મોકલ્યું છે — ફરી નહીં.")
+            else:
+                maps = f"https://www.openstreetmap.org/?mlat={pos['lat']}&mlon={pos['lon']}#map=17/{pos['lat']}/{pos['lon']}"
+                notify(a.server, a.topic, "🚌 બસ આવી ગઈ!",
+                       f"બસ તમારા સ્ટોપ પાસેથી પસાર થઈ રહી છે (હાલ {fmt_dist(dist)} દૂર).",
+                       priority=5, tags=["bus", "rotating_light"], click=maps, dry_run=a.dry_run)
+                last_alert = time.time()
 
         time.sleep(a.interval)
     if closest:
