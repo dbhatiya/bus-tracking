@@ -1,19 +1,13 @@
 # સ્કૂલ બસ એલર્ટ — GitHub Actions પર મફત ચાલે છે, ફોનમાં કંઈ ચાલુ રાખવાની જરૂર નથી.
-# સમય UTC માં છે: IST = UTC + 5:30
 name: School bus alert
 
 on:
   schedule:
-    # સવારે 7:00–9:00 અને બપોરે 12:00–2:00 (IST), સોમ–શનિ. સમય UTC માં છે: IST = UTC + 5:30
-    # GitHub નું schedule ભરોસાપાત્ર નથી: કલાકના :00 મિનિટે ભીડ હોય ત્યારે run મોડું થાય કે છૂટી જાય.
-    # તેથી દરેક ગાળા માટે 3 અલગ સમય રાખ્યા છે (:00 ટાળીને). એક ચાલુ હોય તો બીજું તેની પાછળ રાહ જુએ છે
-    # (concurrency), અને ગાળો પૂરો થઈ ગયો હોય તો તરત બંધ થઈ જાય છે.
-    - cron: "37 0 * * 1-6"   # 06:07 IST
-    - cron: "53 0 * * 1-6"   # 06:23 IST
-    - cron: "13 1 * * 1-6"   # 06:43 IST
-    - cron: "37 5 * * 1-6"   # 11:07 IST
-    - cron: "53 5 * * 1-6"   # 11:23 IST
-    - cron: "13 6 * * 1-6"   # 11:43 IST
+    # કોઈ સમય-ગાળો નથી — આખો દિવસ, દરરોજ નજર રાખે છે.
+    # GitHub નું એક job વધુમાં વધુ 6 કલાક ચાલી શકે, તેથી દરેક run ~5 કલાક 40 મિનિટ ચાલે છે
+    # અને દર 2 કલાકે નવું run કતારમાં (concurrency) ઉમેરાય છે, જે પાછલું પૂરું થતાં તરત શરૂ થાય.
+    # :00 મિનિટે GitHub પર ભીડ હોય છે, તેથી :17 મિનિટ રાખી છે.
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -34,7 +28,7 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -62,10 +56,8 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           ARRIVE_RADIUS_M: "150"     # 150 મીટરની અંદર આવે ત્યારે જ નોટિફિકેશન
           NEAR_RADIUS_M: "0"         # "બસ નજીક છે" વાળી પહેલી ચેતવણી બંધ
-          POLL_SECONDS: "1"          # દર 1 સેકન્ડે ચેક
-          # schedule થી ચાલે ત્યારે: ફક્ત આ સમયમાં જ ચેક કરે અને સમય પૂરો થતાં બંધ થાય.
-          # હાથેથી "watch" ચલાવો ત્યારે: તરત શરૂ કરે અને 120 મિનિટ નજર રાખે.
-          ACTIVE_HOURS: ${{ github.event_name == 'schedule' && '07:00-09:00,12:00-14:00' || '' }}
-          DURATION_MIN: ${{ github.event_name == 'schedule' && '0' || '120' }}
+          POLL_SECONDS: "10"         # દર 10 સેકન્ડે નવું લોકેશન; જૂના અને નવા લોકેશન વચ્ચે સ્ટોપ આવે તો નોટિફિકેશન
+          # schedule: 340 મિનિટ ચાલે, પછી કતારમાંનું નવું run ચાલુ થાય. હાથેથી "watch": 120 મિનિટ.
+          DURATION_MIN: ${{ github.event_name == 'schedule' && '340' || '120' }}
           QUIET_LOG: "1"             # log માં લોકેશન ન છાપે
         run: python3 bus_alert.py

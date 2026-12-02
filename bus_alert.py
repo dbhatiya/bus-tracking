@@ -212,7 +212,8 @@ def main():
         log(f"સમય-ગાળો: {a.hours} — આજે {end:%H:%M} સુધી ચાલશે")
     errors = 0
     last_log_t, last_bucket = 0.0, None
-    prev = None            # છેલ્લું તાજું લોકેશન (lat, lon, time)
+    prev = None            # છેલ્લું તાજું લોકેશન (lat, lon)
+    skip_first = True      # શરૂઆતનું પહેલું લોકેશન છોડી દેવું
     closest = None         # આ run દરમિયાન બસ સ્ટોપની સૌથી નજીક ક્યારે અને કેટલી આવી
     log(f"શરૂ થયું: 'નજીક' = {fmt_dist(a.near)}, 'પહોંચી' = {fmt_dist(a.arrive)}, દર {a.interval} સેકન્ડે ચેક")
 
@@ -235,8 +236,8 @@ def main():
 
         age_min = (now - pos["time"]).total_seconds() / 60 if pos["time"] else 0
         dist = distance_m(a.lat, a.lon, pos["lat"], pos["lon"])
-        # દર સેકન્ડે ચેક થાય છે, પણ log ત્યારે જ છાપો જ્યારે અંતર બદલાય અથવા 60 સેકન્ડ થાય
-        bucket = int(dist // 10)
+        # log ત્યારે જ છાપો જ્યારે અંતર બદલાય અથવા 60 સેકન્ડ થાય
+        bucket = int(dist // 50)
         if bucket != last_bucket or time.time() - last_log_t >= 60:
             last_bucket, last_log_t = bucket, time.time()
             where = "" if a.quiet_log else f" @ {pos['lat']:.5f},{pos['lon']:.5f}"
@@ -249,18 +250,31 @@ def main():
             time.sleep(a.interval)
             continue
 
-        # બે GPS અપડેટ વચ્ચે બસ સ્ટોપ પાસેથી પસાર થઈ ગઈ હોય તો તે પણ ગણો
-        cur = (pos["lat"], pos["lon"], pos["time"])
-        if prev and prev[:2] != cur[:2]:
-            dist = min(dist, segment_distance_m(a.lat, a.lon, prev[0], prev[1], cur[0], cur[1]))
+        # મેચ કરવાની રીત:
+        #   1) શરૂઆતનું પહેલું લોકેશન છોડી દો (તેનો કોઈ ઉપયોગ નહીં).
+        #   2) પછી દર interval (ઉદા. 10 સેકન્ડ) એ લોકેશન લો.
+        #   3) છેલ્લાં બે લોકેશન વચ્ચેની લીટી પર ક્યાંય પણ સ્ટોપ (ARRIVE_RADIUS_M ની અંદર)
+        #      આવતો હોય, તો નોટિફિકેશન મોકલો.
+        cur = (pos["lat"], pos["lon"])
+        if skip_first:
+            skip_first = False
+            log("પહેલું (શરૂઆતનું) લોકેશન છોડી દીધું.")
+            time.sleep(a.interval)
+            continue
+        if prev is None:
+            prev = cur
+            log("લોકેશન મળ્યું — હવે પછીના લોકેશન સાથે સરખાવીશું.")
+            time.sleep(a.interval)
+            continue
+        between = segment_distance_m(a.lat, a.lon, prev[0], prev[1], cur[0], cur[1])
         prev = cur
-        if closest is None or dist < closest[0]:
-            closest = (dist, now)
+        if closest is None or between < closest[0]:
+            closest = (between, now)
 
         maps = f"https://www.openstreetmap.org/?mlat={pos['lat']}&mlon={pos['lon']}#map=17/{pos['lat']}/{pos['lon']}"
-        if dist <= a.arrive and stage != "arrived":
+        if between <= a.arrive and stage != "arrived":
             notify(a.server, a.topic, "🚌 બસ આવી ગઈ!",
-                   f"બસ તમારા સ્ટોપથી ફક્ત {fmt_dist(dist)} દૂર છે.",
+                   f"બસ તમારા સ્ટોપ પાસેથી પસાર થઈ રહી છે (હાલ {fmt_dist(dist)} દૂર).",
                    priority=5, tags=["bus", "rotating_light"], click=maps, dry_run=a.dry_run)
             stage = "arrived"
             if a.exit_after_arrive:
