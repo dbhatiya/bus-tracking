@@ -115,6 +115,17 @@ def in_active_hours(spec, now):
     return False
 
 
+def window_end(spec, now):
+    """હાલ ચાલુ કે આજે આવનારા પહેલા સમય-ગાળાનો અંત (IST datetime). કોઈ બાકી ન હોય તો None."""
+    t = now.strftime("%H:%M")
+    ends = sorted(b.strip() for _, b in (part.split("-") for part in spec.split(","))
+                  if b.strip() >= t)
+    if not ends:
+        return None
+    h, m = map(int, ends[0].split(":"))
+    return now.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
 def notify(server, topic, title, message, priority=4, tags=None, click=None, dry_run=False):
     if dry_run or not topic:
         log(f"[નોટિફિકેશન] {title} — {message}")
@@ -176,14 +187,23 @@ def main():
     stage = None          # None → 'near' → 'arrived'
     rearm_at = max(a.near, a.arrive) + 1000   # બસ આટલી દૂર જાય પછી જ ફરી એલર્ટ થાય
     deadline = time.time() + a.duration * 60 if a.duration else None
+    if a.hours:
+        # ફક્ત હાલના (કે આજના આવનારા) સમય-ગાળા સુધી ચાલો, પછી બંધ
+        end = window_end(a.hours, dt.datetime.now(IST))
+        if end is None:
+            log(f"આજે હવે કોઈ સમય-ગાળો ({a.hours}) બાકી નથી — બંધ થઈ રહ્યું છે.")
+            return
+        deadline = min(deadline, end.timestamp()) if deadline else end.timestamp()
+        log(f"સમય-ગાળો: {a.hours} — આજે {end:%H:%M} સુધી ચાલશે")
     errors = 0
+    last_log_t, last_bucket = 0.0, None
     log(f"શરૂ થયું: 'નજીક' = {fmt_dist(a.near)}, 'પહોંચી' = {fmt_dist(a.arrive)}, દર {a.interval} સેકન્ડે ચેક")
 
     while deadline is None or time.time() < deadline:
         now = dt.datetime.now(IST)
         if not in_active_hours(a.hours, now):
             stage = None
-            time.sleep(max(1, min(60, deadline - time.time())) if deadline else 60)
+            time.sleep(max(1, min(20, deadline - time.time())) if deadline else 20)
             continue
         try:
             pos = tracker.position()
@@ -198,9 +218,13 @@ def main():
 
         age_min = (now - pos["time"]).total_seconds() / 60 if pos["time"] else 0
         dist = distance_m(a.lat, a.lon, pos["lat"], pos["lon"])
-        where = "" if a.quiet_log else f" @ {pos['lat']:.5f},{pos['lon']:.5f}"
-        log(f"અંતર {fmt_dist(dist)}, {pos['speed']}, {pos['status']}{where}"
-            + (f" (ડેટા {age_min:.0f} મિનિટ જૂનો)" if age_min > 2 else ""))
+        # દર સેકન્ડે ચેક થાય છે, પણ log ત્યારે જ છાપો જ્યારે અંતર બદલાય અથવા 60 સેકન્ડ થાય
+        bucket = int(dist // 10)
+        if bucket != last_bucket or time.time() - last_log_t >= 60:
+            last_bucket, last_log_t = bucket, time.time()
+            where = "" if a.quiet_log else f" @ {pos['lat']:.5f},{pos['lon']:.5f}"
+            log(f"અંતર {fmt_dist(dist)}, {pos['speed']}, {pos['status']}{where}"
+                + (f" (ડેટા {age_min:.0f} મિનિટ જૂનો)" if age_min > 2 else ""))
 
         if age_min > 10:
             # GPS ડેટા જૂનો છે — એના પરથી ખોટી ચેતવણી ન આપો
