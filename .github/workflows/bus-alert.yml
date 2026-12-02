@@ -3,7 +3,7 @@ name: School bus alert
 
 on:
   schedule:
-    # સવારે 7:00–9:00 અને બપોરે 12:00–2:00 (IST), સોમ–શનિ. સમય UTC માં છે: IST = UTC + 5:30
+    # સવારે 7:00–9:00 અને બપોરે 12:00–3:00 (IST), સોમ–શનિ. સમય UTC માં છે: IST = UTC + 5:30
     # GitHub નું schedule ભરોસાપાત્ર નથી: કલાકના :00 મિનિટે ભીડ હોય ત્યારે run મોડું થાય કે છૂટી જાય.
     # તેથી દરેક ગાળા માટે 3 અલગ સમય રાખ્યા છે (:00 ટાળીને). એક ચાલુ હોય તો બીજું તેની પાછળ રાહ જુએ છે
     # (concurrency), અને ગાળો પૂરો થઈ ગયો હોય તો તરત બંધ થઈ જાય છે.
@@ -33,7 +33,7 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    timeout-minutes: 260   # 11:07 થી 3:00 સુધી + GitHub નું મોડું
     steps:
       - uses: actions/checkout@v4
 
@@ -64,7 +64,7 @@ jobs:
           POLL_SECONDS: "10"         # દર 10 સેકન્ડે નવું લોકેશન; જૂના અને નવા લોકેશન વચ્ચે સ્ટોપ આવે તો નોટિફિકેશન
           # schedule થી ચાલે ત્યારે: ફક્ત આ સમયમાં જ ચેક કરે અને સમય પૂરો થતાં બંધ થાય.
           # હાથેથી "watch" ચલાવો ત્યારે: તરત શરૂ કરે અને 120 મિનિટ નજર રાખે.
-          ACTIVE_HOURS: ${{ github.event_name == 'schedule' && '07:00-09:00,12:00-14:00' || '' }}
+          ACTIVE_HOURS: ${{ github.event_name == 'schedule' && '07:00-09:00,12:00-15:00' || '' }}
           DURATION_MIN: ${{ github.event_name == 'schedule' && '0' || '120' }}
           QUIET_LOG: "1"             # log માં લોકેશન ન છાપે
         run: python3 bus_alert.py
