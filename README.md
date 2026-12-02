@@ -57,9 +57,9 @@ github.com/dbhatiya/bus-tracking ખોલો → **Settings** → ડાબી 
 
 | Name | Secret (value) |
 |---|---|
-| `BUS_LINK` | `https://gpsv1.msbtrack.com/LiveTrack/Index?TD=6DFR2JWXUGFQ2JRXUAFQ28YX` |
-| `STOP_LAT` | `22.454501` |
-| `STOP_LON` | `70.026556` |
+| `BUS_LINK` | સ્કૂલે આપેલી બસ ટ્રેકિંગ લિંક (`https://gpsv1.msbtrack.com/LiveTrack/Index?TD=...`) |
+| `STOP_LAT` | તમારા સ્ટોપનું latitude (ઉદા. `22.4xxxxx`) |
+| `STOP_LON` | તમારા સ્ટોપનું longitude (ઉદા. `70.0xxxxx`) |
 | `NTFY_TOPIC` | પગલા 1 માં બનાવેલું ગુપ્ત topic નામ |
 
 Secrets બીજા કોઈને દેખાતાં નથી, તમને પણ પાછાં નહીં દેખાય. સ્ક્રિપ્ટ log માં તમારું કે બસનું લોકેશન છાપતી નથી.
@@ -112,7 +112,7 @@ Public કરવા: Settings → General → નીચે **Danger Zone** → C
 ## પોતાના કોમ્પ્યુટર પર ચલાવવી હોય તો (વૈકલ્પિક)
 
 ```bash
-python bus_alert.py --link "https://gpsv1.msbtrack.com/LiveTrack/Index?TD=6DFR2JWXUGFQ2JRXUAFQ28YX" --lat 22.454501 --lon 70.026556 --interval 10 --topic તમારું-topic
+python bus_alert.py --link "તમારી-બસ-લિંક" --lat તમારું-latitude --lon તમારું-longitude --interval 10 --topic તમારું-topic
 ```
 
 બધા વિકલ્પો જોવા માટે `python bus_alert.py --help` ચલાવો.
