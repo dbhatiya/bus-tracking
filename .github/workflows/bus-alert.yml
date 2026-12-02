@@ -1,0 +1,56 @@
+# સ્કૂલ બસ એલર્ટ — GitHub Actions પર મફત ચાલે છે, ફોનમાં કંઈ ચાલુ રાખવાની જરૂર નથી.
+# સમય UTC માં છે: IST = UTC + 5:30
+name: School bus alert
+
+on:
+  schedule:
+    # 05:50 IST, સોમ–શનિ. (બસ 7:00 વાગ્યે આવે છે; GitHub ક્યારેક 5–20 મિનિટ મોડું શરૂ કરે છે.)
+    - cron: "20 0 * * 1-6"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test = ફક્ત ટેસ્ટ નોટિફિકેશન, watch = બસ પર નજર રાખો"
+        type: choice
+        options: [test, watch]
+        default: test
+
+permissions:
+  contents: read
+  actions: write   # નીચેના "keep alive" પગલા માટે
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+
+      # GitHub 60 દિવસ સુધી repo માં કોઈ ફેરફાર ન થાય તો schedule બંધ કરી દે છે.
+      # આ પગલું દરરોજ workflow ને ફરી "enable" કરે છે જેથી તે બંધ ન થાય.
+      - name: Keep schedule alive
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/bus-alert.yml/enable"
+
+      - name: Test notification
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'test'
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 bus_alert.py --test
+
+      - name: Watch bus
+        if: github.event_name == 'schedule' || inputs.mode == 'watch'
+        env:
+          BUS_LINK: ${{ secrets.BUS_LINK }}
+          STOP_LAT: ${{ secrets.STOP_LAT }}
+          STOP_LON: ${{ secrets.STOP_LON }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ARRIVE_RADIUS_M: "100"     # 100 મીટરની અંદર આવે ત્યારે જ નોટિફિકેશન
+          NEAR_RADIUS_M: "0"         # "બસ નજીક છે" વાળી પહેલી ચેતવણી બંધ
+          POLL_SECONDS: "15"
+          DURATION_MIN: "100"        # શરૂ થયા પછી 100 મિનિટ નજર રાખે (લગભગ 7:30 સુધી)
+          QUIET_LOG: "1"             # log માં લોકેશન ન છાપે
+          EXIT_AFTER_ARRIVE: "1"     # નોટિફિકેશન મોકલ્યા પછી job બંધ (GitHub મિનિટ બચે)
+        run: python3 bus_alert.py
