@@ -4,11 +4,16 @@ name: School bus alert
 
 on:
   schedule:
-    # સવારે 7:00–9:00 અને બપોરે 12:00–2:00 (IST), સોમ–શનિ.
-    # GitHub ક્યારેક 5–20 મિનિટ મોડું શરૂ કરે છે, એટલે job 30 મિનિટ વહેલું (6:30 અને 11:30) શરૂ થાય છે
-    # અને સ્ક્રિપ્ટ 7:00 / 12:00 સુધી રાહ જોઈને પછી જ ચેક કરવાનું શરૂ કરે છે.
-    - cron: "0 1 * * 1-6"    # 06:30 IST
-    - cron: "0 6 * * 1-6"    # 11:30 IST
+    # સવારે 7:00–9:00 અને બપોરે 12:00–2:00 (IST), સોમ–શનિ. સમય UTC માં છે: IST = UTC + 5:30
+    # GitHub નું schedule ભરોસાપાત્ર નથી: કલાકના :00 મિનિટે ભીડ હોય ત્યારે run મોડું થાય કે છૂટી જાય.
+    # તેથી દરેક ગાળા માટે 3 અલગ સમય રાખ્યા છે (:00 ટાળીને). એક ચાલુ હોય તો બીજું તેની પાછળ રાહ જુએ છે
+    # (concurrency), અને ગાળો પૂરો થઈ ગયો હોય તો તરત બંધ થઈ જાય છે.
+    - cron: "37 0 * * 1-6"   # 06:07 IST
+    - cron: "53 0 * * 1-6"   # 06:23 IST
+    - cron: "13 1 * * 1-6"   # 06:43 IST
+    - cron: "37 5 * * 1-6"   # 11:07 IST
+    - cron: "53 5 * * 1-6"   # 11:23 IST
+    - cron: "13 6 * * 1-6"   # 11:43 IST
   workflow_dispatch:
     inputs:
       mode:
@@ -18,7 +23,8 @@ on:
         default: test
 
 concurrency:
-  group: bus-alert
+  # ફક્ત schedule વાળા runs એક પછી એક ચાલે; હાથેથી ચલાવેલો test/watch રાહ ન જુએ
+  group: bus-alert-${{ github.event_name == 'schedule' && 'schedule' || github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -28,7 +34,7 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
 
@@ -62,5 +68,4 @@ jobs:
           ACTIVE_HOURS: ${{ github.event_name == 'schedule' && '07:00-09:00,12:00-14:00' || '' }}
           DURATION_MIN: ${{ github.event_name == 'schedule' && '0' || '120' }}
           QUIET_LOG: "1"             # log માં લોકેશન ન છાપે
-          EXIT_AFTER_ARRIVE: "1"     # નોટિફિકેશન મોકલ્યા પછી job બંધ (GitHub મિનિટ બચે)
         run: python3 bus_alert.py

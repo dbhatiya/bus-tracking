@@ -99,6 +99,18 @@ def distance_m(lat1, lon1, lat2, lon2):
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def segment_distance_m(lat, lon, lat1, lon1, lat2, lon2):
+    """સ્ટોપથી બસના બે લોકેશન વચ્ચેની સીધી લીટી સુધીનું સૌથી ઓછું અંતર.
+    બે GPS અપડેટ વચ્ચે બસ સ્ટોપ પાસેથી પસાર થઈ જાય તો પણ પકડાય."""
+    k = math.cos(math.radians(lat)) * 111320.0
+    ax, ay = (lon1 - lon) * k, (lat1 - lat) * 110540.0
+    bx, by = (lon2 - lon) * k, (lat2 - lat) * 110540.0
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L2))
+    return math.hypot(ax + t * dx, ay + t * dy)
+
+
 def fmt_dist(m):
     return f"{m/1000:.1f} કિમી" if m >= 1000 else f"{int(round(m, -1))} મીટર"
 
@@ -115,15 +127,18 @@ def in_active_hours(spec, now):
     return False
 
 
-def window_end(spec, now):
-    """હાલ ચાલુ કે આજે આવનારા પહેલા સમય-ગાળાનો અંત (IST datetime). કોઈ બાકી ન હોય તો None."""
-    t = now.strftime("%H:%M")
-    ends = sorted(b.strip() for _, b in (part.split("-") for part in spec.split(","))
-                  if b.strip() >= t)
-    if not ends:
-        return None
-    h, m = map(int, ends[0].split(":"))
-    return now.replace(hour=h, minute=m, second=0, microsecond=0)
+def window_end(spec, now, early_min=90):
+    """હાલ ચાલુ (કે આવતી early_min મિનિટમાં શરૂ થતા) સમય-ગાળાનો અંત (IST datetime).
+    એવો કોઈ ગાળો ન હોય તો None — જેથી મોડું શરૂ થયેલું job આગલા ગાળા સુધી નકામું ન ચાલે."""
+    for part in spec.split(","):
+        a, b = [x.strip() for x in part.split("-")]
+        ah, am = map(int, a.split(":"))
+        bh, bm = map(int, b.split(":"))
+        start = now.replace(hour=ah, minute=am, second=0, microsecond=0)
+        end = now.replace(hour=bh, minute=bm, second=0, microsecond=0)
+        if start - dt.timedelta(minutes=early_min) <= now <= end:
+            return end
+    return None
 
 
 def notify(server, topic, title, message, priority=4, tags=None, click=None, dry_run=False):
@@ -191,12 +206,14 @@ def main():
         # ફક્ત હાલના (કે આજના આવનારા) સમય-ગાળા સુધી ચાલો, પછી બંધ
         end = window_end(a.hours, dt.datetime.now(IST))
         if end is None:
-            log(f"આજે હવે કોઈ સમય-ગાળો ({a.hours}) બાકી નથી — બંધ થઈ રહ્યું છે.")
+            log(f"અત્યારે કે નજીકમાં કોઈ સમય-ગાળો ({a.hours}) નથી — બંધ થઈ રહ્યું છે.")
             return
         deadline = min(deadline, end.timestamp()) if deadline else end.timestamp()
         log(f"સમય-ગાળો: {a.hours} — આજે {end:%H:%M} સુધી ચાલશે")
     errors = 0
     last_log_t, last_bucket = 0.0, None
+    prev = None            # છેલ્લું તાજું લોકેશન (lat, lon, time)
+    closest = None         # આ run દરમિયાન બસ સ્ટોપની સૌથી નજીક ક્યારે અને કેટલી આવી
     log(f"શરૂ થયું: 'નજીક' = {fmt_dist(a.near)}, 'પહોંચી' = {fmt_dist(a.arrive)}, દર {a.interval} સેકન્ડે ચેક")
 
     while deadline is None or time.time() < deadline:
@@ -228,8 +245,17 @@ def main():
 
         if age_min > 10:
             # GPS ડેટા જૂનો છે — એના પરથી ખોટી ચેતવણી ન આપો
+            prev = None
             time.sleep(a.interval)
             continue
+
+        # બે GPS અપડેટ વચ્ચે બસ સ્ટોપ પાસેથી પસાર થઈ ગઈ હોય તો તે પણ ગણો
+        cur = (pos["lat"], pos["lon"], pos["time"])
+        if prev and prev[:2] != cur[:2]:
+            dist = min(dist, segment_distance_m(a.lat, a.lon, prev[0], prev[1], cur[0], cur[1]))
+        prev = cur
+        if closest is None or dist < closest[0]:
+            closest = (dist, now)
 
         maps = f"https://www.openstreetmap.org/?mlat={pos['lat']}&mlon={pos['lon']}#map=17/{pos['lat']}/{pos['lon']}"
         if dist <= a.arrive and stage != "arrived":
@@ -250,6 +276,8 @@ def main():
             stage = None
 
         time.sleep(a.interval)
+    if closest:
+        log(f"આ સમય દરમિયાન બસ સ્ટોપથી સૌથી નજીક {fmt_dist(closest[0])} આવી ({closest[1]:%H:%M:%S} વાગ્યે).")
     log("સમય પૂરો — બંધ થઈ રહ્યું છે.")
 
 
