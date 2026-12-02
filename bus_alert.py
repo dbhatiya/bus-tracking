@@ -13,7 +13,7 @@
 
 બધા વિકલ્પો environment variable થી પણ આપી શકાય (GitHub Actions માટે):
   BUS_LINK, STOP_LAT, STOP_LON, NTFY_TOPIC, NTFY_SERVER,
-  REMINDER_MIN, ALERT_DISTANCES_M, MATCH_MARGIN_M, COOLDOWN_MIN, POLL_SECONDS, DURATION_MIN, ACTIVE_HOURS,
+  REMINDER_MIN, REMINDER_WITHIN_M, ALERT_DISTANCES_M, MATCH_MARGIN_M, COOLDOWN_MIN, POLL_SECONDS, DURATION_MIN, ACTIVE_HOURS,
   QUIET_LOG
 """
 
@@ -185,8 +185,10 @@ def main():
                    help="એક નોટિફિકેશન પછી આટલી મિનિટ સુધી બીજું નહીં (default 20)")
     p.add_argument("--reminder", type=float, default=float(env("REMINDER_MIN", 5)),
                    help="દર આટલી મિનિટે 'બસ આટલા કિમી દૂર છે' રિમાઇન્ડર (default 5, 0=બંધ)")
-    p.add_argument("--alerts", default=env("ALERT_DISTANCES_M", "1500,500"),
-                   help='બસ આટલા મીટરની અંદર આવે ત્યારે અલાર્મ સાથે ચેતવણી, ઉદા. "1500,500" (ખાલી = બંધ)')
+    p.add_argument("--reminder-within", type=float, default=float(env("REMINDER_WITHIN_M", 1000)),
+                   help="રિમાઇન્ડર ફક્ત બસ આટલા મીટરની અંદર હોય ત્યારે જ (default 1000)")
+    p.add_argument("--alerts", default=env("ALERT_DISTANCES_M", "1000,500"),
+                   help='બસ આટલા મીટરની અંદર આવે ત્યારે અલાર્મ સાથે ચેતવણી, ઉદા. "1000,500" (ખાલી = બંધ)')
     p.add_argument("--interval", type=int, default=int(env("POLL_SECONDS", 15)),
                    help="કેટલી સેકન્ડે ચેક કરવું (default 15)")
     p.add_argument("--duration", type=float, default=float(env("DURATION_MIN", 0)),
@@ -257,15 +259,6 @@ def main():
             log(f"અંતર {fmt_dist(dist)}, {pos['speed']}, {pos['status']}{where}"
                 + (f" (ડેટા {age_min:.0f} મિનિટ જૂનો)" if age_min > 2 else ""))
 
-        # દર REMINDER_MIN મિનિટે: "બસ આટલા કિમી દૂર છે"
-        if a.reminder and (last_reminder is None or time.time() - last_reminder >= a.reminder * 60):
-            moving = "ચાલુ" if pos["moving"] else "ઊભી છે"
-            extra = f"\n⚠️ GPS ડેટા {age_min:.0f} મિનિટ જૂનો છે" if age_min > 2 else ""
-            notify(a.server, a.topic, f"🚌 બસ {fmt_dist(dist)} દૂર",
-                   f"ઝડપ: {pos['speed'] or '-'} ({moving}){extra}",
-                   priority=3, tags=["bus"], dry_run=a.dry_run)
-            last_reminder = time.time()
-
         if age_min > 10:
             # GPS ડેટા જૂનો છે — એના પરથી ખોટી ચેતવણી ન આપો
             prev = None
@@ -296,7 +289,19 @@ def main():
                 notify(a.server, a.topic, f"🚌 બસ {fmt_dist(min(closer))} ની અંદર આવી ગઈ!",
                        f"બસ હવે ફક્ત {fmt_dist(dist)} દૂર છે — તૈયાર થઈ જાઓ.",
                        priority=5, tags=["bus", "warning"], click=maps, dry_run=a.dry_run)
+                last_reminder = time.time()   # આગલું રિમાઇન્ડર હવે 5 મિનિટ પછી
                 break
+
+        # દર REMINDER_MIN મિનિટે "બસ આટલા દૂર છે" — ફક્ત બસ REMINDER_WITHIN_M (1 કિમી) ની અંદર હોય ત્યારે જ.
+        # બસ એનાથી દૂર હોય તો કોઈ નોટિફિકેશન નહીં.
+        if (a.reminder and dist <= a.reminder_within
+                and (last_reminder is None or time.time() - last_reminder >= a.reminder * 60)):
+            moving = "ચાલુ" if pos["moving"] else "ઊભી છે"
+            extra = f"\n⚠️ GPS ડેટા {age_min:.0f} મિનિટ જૂનો છે" if age_min > 2 else ""
+            notify(a.server, a.topic, f"🚌 બસ {fmt_dist(dist)} દૂર",
+                   f"ઝડપ: {pos['speed'] or '-'} ({moving}){extra}",
+                   priority=3, tags=["bus"], dry_run=a.dry_run)
+            last_reminder = time.time()
 
         if prev is None:
             prev = cur
