@@ -54,7 +54,7 @@ jobs:
           STOP_LAT: ${{ secrets.STOP_LAT }}
           STOP_LON: ${{ secrets.STOP_LON }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          ARRIVE_RADIUS_M: "20"      # 20 મીટરની અંદર આવે ત્યારે જ નોટિફિકેશન
+          ARRIVE_RADIUS_M: "50"      # 50 મીટરની અંદર આવે ત્યારે જ નોટિફિકેશન
           NEAR_RADIUS_M: "0"         # "બસ નજીક છે" વાળી પહેલી ચેતવણી બંધ
           POLL_SECONDS: "1"          # દર 1 સેકન્ડે ચેક
           # schedule થી ચાલે ત્યારે: ફક્ત આ સમયમાં જ ચેક કરે અને સમય પૂરો થતાં બંધ થાય.

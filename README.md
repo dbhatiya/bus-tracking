@@ -1,6 +1,6 @@
 # 🚌 સ્કૂલ બસ એલર્ટ
 
-બસ તમારા સ્ટોપથી **20 મીટરની અંદર** આવે ત્યારે ફોન પર મોટા અવાજ સાથે **"બસ આવી ગઈ!"** નોટિફિકેશન આવે છે.
+બસ તમારા સ્ટોપથી **50 મીટરની અંદર** આવે ત્યારે ફોન પર મોટા અવાજ સાથે **"બસ આવી ગઈ!"** નોટિફિકેશન આવે છે.
 
 - સ્ક્રિપ્ટ **GitHub Actions** પર (ક્લાઉડમાં) ચાલે છે. ફોનમાં કંઈ ચાલુ રાખવાની જરૂર નથી.
 - ફોનમાં ફક્ત **ntfy** એપ જોઈએ. તે WhatsApp ની જેમ નોટિફિકેશન લે છે અને બહુ ઓછી બેટરી વાપરે છે.
@@ -97,7 +97,7 @@ Public કરવા: Settings → General → નીચે **Danger Zone** → C
 - **ચેક કરવાનો સમય**: `ACTIVE_HOURS` માં `07:00-09:00,12:00-14:00` (IST) બદલો.
 - **job શરૂ થવાનો સમય**: `cron: "0 1 * * 1-6"` અને `cron: "0 6 * * 1-6"`. સમય UTC માં છે, IST માંથી 5:30 બાદ કરો. `ACTIVE_HOURS` બદલો તો cron પણ તે સમયથી ~30 મિનિટ વહેલો રાખો.
   ઉદાહરણ: 6:15 IST = 00:45 UTC → `"45 0 * * 1-6"`. `1-6` એટલે સોમ–શનિ, `1-5` એટલે સોમ–શુક્ર.
-- **અંતર**: `ARRIVE_RADIUS_M: "20"`
+- **અંતર**: `ARRIVE_RADIUS_M: "50"`
 - **"બસ 1 કિમી દૂર છે" વાળી વહેલી ચેતવણી પણ જોઈતી હોય તો**: `NEAR_RADIUS_M: "1000"`
 
 ફેરફાર કરીને `git commit` અને `git push` કરો.
@@ -112,7 +112,7 @@ Public કરવા: Settings → General → નીચે **Danger Zone** → C
 ## પોતાના કોમ્પ્યુટર પર ચલાવવી હોય તો (વૈકલ્પિક)
 
 ```bash
-python bus_alert.py --link "https://gpsv1.msbtrack.com/LiveTrack/Index?TD=6DFR2JWXUGFQ2JRXUAFQ28YX" --lat 22.454501 --lon 70.026556 --arrive 20 --near 0 --interval 5 --topic તમારું-topic
+python bus_alert.py --link "https://gpsv1.msbtrack.com/LiveTrack/Index?TD=6DFR2JWXUGFQ2JRXUAFQ28YX" --lat 22.454501 --lon 70.026556 --arrive 50 --near 0 --interval 5 --topic તમારું-topic
 ```
 
 બધા વિકલ્પો જોવા માટે `python bus_alert.py --help` ચલાવો.
