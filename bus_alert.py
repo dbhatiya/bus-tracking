@@ -13,7 +13,7 @@
 
 બધા વિકલ્પો environment variable થી પણ આપી શકાય (GitHub Actions માટે):
   BUS_LINK, STOP_LAT, STOP_LON, NTFY_TOPIC, NTFY_SERVER,
-  REMINDER_MIN, MATCH_MARGIN_M, COOLDOWN_MIN, POLL_SECONDS, DURATION_MIN, ACTIVE_HOURS,
+  REMINDER_MIN, ALERT_DISTANCES_M, MATCH_MARGIN_M, COOLDOWN_MIN, POLL_SECONDS, DURATION_MIN, ACTIVE_HOURS,
   QUIET_LOG
 """
 
@@ -121,7 +121,7 @@ def stop_between(lat, lon, lat1, lon1, lat2, lon2, margin_m):
 
 
 def fmt_dist(m):
-    return f"{m/1000:.1f} કિમી" if m >= 1000 else f"{int(round(m, -1))} મીટર"
+    return f"{m/1000:.1f} કિમી" if round(m, -1) >= 1000 else f"{int(round(m, -1))} મીટર"
 
 
 def in_active_hours(spec, now):
@@ -185,6 +185,8 @@ def main():
                    help="એક નોટિફિકેશન પછી આટલી મિનિટ સુધી બીજું નહીં (default 20)")
     p.add_argument("--reminder", type=float, default=float(env("REMINDER_MIN", 5)),
                    help="દર આટલી મિનિટે 'બસ આટલા કિમી દૂર છે' રિમાઇન્ડર (default 5, 0=બંધ)")
+    p.add_argument("--alerts", default=env("ALERT_DISTANCES_M", "1000,500"),
+                   help='બસ આટલા મીટરની અંદર આવે ત્યારે અલાર્મ સાથે ચેતવણી, ઉદા. "1000,500" (ખાલી = બંધ)')
     p.add_argument("--interval", type=int, default=int(env("POLL_SECONDS", 15)),
                    help="કેટલી સેકન્ડે ચેક કરવું (default 15)")
     p.add_argument("--duration", type=float, default=float(env("DURATION_MIN", 0)),
@@ -224,6 +226,8 @@ def main():
     prev = None            # છેલ્લું તાજું લોકેશન (lat, lon)
     skip_first = True      # શરૂઆતનું પહેલું લોકેશન છોડી દેવું
     closest = None         # આ run દરમિયાન બસ સ્ટોપની સૌથી નજીક ક્યારે અને કેટલી આવી
+    milestones = sorted((float(x) for x in a.alerts.split(",") if x.strip()), reverse=True)
+    fired = set()          # કઈ અંતરની ચેતવણી મોકલાઈ ગઈ છે
     log(f"શરૂ થયું: દર {a.interval} સેકન્ડે ચેક, દર {a.reminder:g} મિનિટે અંતરનું રિમાઇન્ડર, "
         f"છૂટ {fmt_dist(a.margin)}, ફરી 'બસ આવી ગઈ' {a.cooldown:.0f} મિનિટ પછી")
 
@@ -279,6 +283,21 @@ def main():
             log("પહેલું (શરૂઆતનું) લોકેશન છોડી દીધું.")
             time.sleep(a.interval)
             continue
+
+        # અંતરની ચેતવણી (ઉદા. 1 કિમી, 500 મીટર): બસ પહેલી વાર એટલી નજીક આવે ત્યારે
+        # અલાર્મ સાથે (priority 5) એક જ વાર. બસ ફરી 300 મીટર વધુ દૂર જાય પછી જ ફરી ચાલુ થાય.
+        for th in milestones:
+            if th in fired and dist > th + 300:
+                fired.discard(th)
+            if th not in fired and dist <= th:
+                closer = [t for t in milestones if dist <= t and t not in fired]
+                fired.update(closer)          # 1 કિમી અને 500 મીટર એકસાથે પાર થાય તો એક જ અલાર્મ
+                maps = f"https://www.openstreetmap.org/?mlat={pos['lat']}&mlon={pos['lon']}#map=17/{pos['lat']}/{pos['lon']}"
+                notify(a.server, a.topic, f"🚌 બસ {fmt_dist(min(closer))} ની અંદર આવી ગઈ!",
+                       f"બસ હવે ફક્ત {fmt_dist(dist)} દૂર છે — તૈયાર થઈ જાઓ.",
+                       priority=5, tags=["bus", "warning"], click=maps, dry_run=a.dry_run)
+                break
+
         if prev is None:
             prev = cur
             log("લોકેશન મળ્યું — હવે પછીના લોકેશન સાથે સરખાવીશું.")
