@@ -163,8 +163,9 @@ def main():
     a = p.parse_args()
 
     if a.test:
+        # priority 5 (max) — જેથી ફોનમાં "બસ આવી ગઈ" જેવો જ અલાર્મ અવાજ ટેસ્ટ થાય
         notify(a.server, a.topic, "🚌 ટેસ્ટ નોટિફિકેશન", "બસ એલર્ટ બરાબર કામ કરે છે!",
-               tags=["white_check_mark"], dry_run=a.dry_run)
+               priority=5, tags=["white_check_mark"], dry_run=a.dry_run)
         return
     if not a.link or a.lat is None or a.lon is None:
         p.error("--link, --lat, --lon જરૂરી છે")
