@@ -185,8 +185,8 @@ def main():
                    help="એક નોટિફિકેશન પછી આટલી મિનિટ સુધી બીજું નહીં (default 20)")
     p.add_argument("--reminder", type=float, default=float(env("REMINDER_MIN", 5)),
                    help="દર આટલી મિનિટે 'બસ આટલા કિમી દૂર છે' રિમાઇન્ડર (default 5, 0=બંધ)")
-    p.add_argument("--alerts", default=env("ALERT_DISTANCES_M", "1000,500"),
-                   help='બસ આટલા મીટરની અંદર આવે ત્યારે અલાર્મ સાથે ચેતવણી, ઉદા. "1000,500" (ખાલી = બંધ)')
+    p.add_argument("--alerts", default=env("ALERT_DISTANCES_M", "1500,1000,500"),
+                   help='બસ આટલા મીટરની અંદર આવે ત્યારે અલાર્મ સાથે ચેતવણી, ઉદા. "1500,1000,500" (ખાલી = બંધ)')
     p.add_argument("--interval", type=int, default=int(env("POLL_SECONDS", 15)),
                    help="કેટલી સેકન્ડે ચેક કરવું (default 15)")
     p.add_argument("--duration", type=float, default=float(env("DURATION_MIN", 0)),
